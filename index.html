@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <title>Comments Inline Editor</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      margin: 20px;
+    }
+    h1 {
+      font-size: 20px;
+      margin-bottom: 10px;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin-top: 10px;
+    }
+    th, td {
+      border: 1px solid #ddd;
+      padding: 6px 8px;
+      font-size: 13px;
+    }
+    th {
+      background: #f5f5f5;
+      text-align: left;
+    }
+    input[type="text"] {
+      width: 100%;
+      box-sizing: border-box;
+      font-size: 12px;
+      padding: 3px 5px;
+    }
+    select {
+      font-size: 12px;
+      padding: 3px 5px;
+    }
+    button {
+      font-size: 12px;
+      padding: 4px 8px;
+      margin-right: 4px;
+      cursor: pointer;
+    }
+    #status {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #555;
+    }
+  </style>
+</head>
+<body>
+  <h1>Comments Inline Editor</h1>
+
+  <div id="status">Lade Daten...</div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>id</th>
+        <th>item_id</th>
+        <th>user_id</th>
+        <th>comment</th>
+        <th>status</th>
+        <th>Aktionen</th>
+      </tr>
+    </thead>
+    <tbody id="comments-body">
+      <!-- Zeilen werden per JS eingefügt -->
+    </tbody>
+  </table>
+
+  <h2>Neuen Kommentar anlegen</h2>
+  <table>
+    <tbody>
+      <tr>
+        <td><input id="new-id" type="text" placeholder="id (z.B. test-002)" /></td>
+        <td><input id="new-item-id" type="text" placeholder="item_id" /></td>
+        <td><input id="new-user-id" type="text" placeholder="user_id" /></td>
+        <td><input id="new-comment" type="text" placeholder="Kommentar" /></td>
+        <td>
+          <select id="new-status">
+            <option value="OPEN">OPEN</option>
+            <option value="CLOSED">CLOSED</option>
+          </select>
+        </td>
+        <td><button id="btn-create">Insert</button></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <script>
+    // HIER deine echte API-URL eintragen:
+    const API_BASE = "https://rq1n33grt7.execute-api.eu-west-1.amazonaws.com/comments"; // z.B. https://rq1n33grt7.execute-api.eu-west-1.amazonaws.com/comments
+
+    const statusEl = document.getElementById("status");
+    const tbody = document.getElementById("comments-body");
+
+    function setStatus(msg) {
+      statusEl.textContent = msg;
+    }
+
+    // --- Daten laden (op=list) ---
+    async function loadComments() {
+      try {
+        setStatus("Lade Daten...");
+        const resp = await fetch(API_BASE + "?op=list");
+        if (!resp.ok) {
+          throw new Error("HTTP " + resp.status);
+        }
+        const data = await resp.json();
+        renderRows(data.rows || []);
+        setStatus("Daten geladen (" + (data.rows || []).length + " Zeile/n).");
+      } catch (err) {
+        console.error(err);
+        setStatus("Fehler beim Laden: " + err.message);
+      }
+    }
+
+    // --- Tabelle rendern ---
+    function renderRows(rows) {
+      tbody.innerHTML = "";
+      rows.forEach(row => {
+        const tr = document.createElement("tr");
+
+        // id (read-only)
+        const tdId = document.createElement("td");
+        const idInput = document.createElement("input");
+        idInput.type = "text";
+        idInput.value = row.id;
+        idInput.readOnly = true;
+        tdId.appendChild(idInput);
+        tr.appendChild(tdId);
+
+        // item_id
+        const tdItem = document.createElement("td");
+        const itemInput = document.createElement("input");
+        itemInput.type = "text";
+        itemInput.value = row.item_id || "";
+        tdItem.appendChild(itemInput);
+        tr.appendChild(tdItem);
+
+        // user_id
+        const tdUser = document.createElement("td");
+        const userInput = document.createElement("input");
+        userInput.type = "text";
+        userInput.value = row.user_id || "";
+        tdUser.appendChild(userInput);
+        tr.appendChild(tdUser);
+
+        // comment
+        const tdComment = document.createElement("td");
+        const commentInput = document.createElement("input");
+        commentInput.type = "text";
+        commentInput.value = row.comment || "";
+        tdComment.appendChild(commentInput);
+        tr.appendChild(tdComment);
+
+        // status
+        const tdStatus = document.createElement("td");
+        const statusSelect = document.createElement("select");
+        ["OPEN", "CLOSED"].forEach(s => {
+          const opt = document.createElement("option");
+          opt.value = s;
+          opt.textContent = s;
+          if ((row.status || "OPEN") === s) opt.selected = true;
+          statusSelect.appendChild(opt);
+        });
+        tdStatus.appendChild(statusSelect);
+        tr.appendChild(tdStatus);
+
+        // Aktionen
+        const tdActions = document.createElement("td");
+        const btnSave = document.createElement("button");
+        btnSave.textContent = "Update";
+        btnSave.onclick = () => {
+          updateRow({
+            id: idInput.value,
+            item_id: itemInput.value,
+            user_id: userInput.value,
+            comment: commentInput.value,
+            status: statusSelect.value
+          });
+        };
+
+        const btnDelete = document.createElement("button");
+        btnDelete.textContent = "Delete";
+        btnDelete.onclick = () => {
+          if (confirm("Zeile " + idInput.value + " wirklich löschen?")) {
+            deleteRow(idInput.value);
+          }
+        };
+
+        tdActions.appendChild(btnSave);
+        tdActions.appendChild(btnDelete);
+        tr.appendChild(tdActions);
+
+        tbody.appendChild(tr);
+      });
+    }
+
+    // --- Update-Call (op=update) ---
+    async function updateRow(row) {
+      try {
+        setStatus("Sende Update für id=" + row.id + "...");
+        const url = API_BASE
+          + "?op=update"
+          + "&id=" + encodeURIComponent(row.id)
+          + "&comment=" + encodeURIComponent(row.comment)
+          + "&status=" + encodeURIComponent(row.status);
+        const resp = await fetch(url);
+        if (!resp.ok) {
+          throw new Error("HTTP " + resp.status);
+        }
+        const data = await resp.json();
+        console.log("Update result:", data);
+        setStatus("Update ok für id=" + row.id);
+      } catch (err) {
+        console.error(err);
+        setStatus("Fehler beim Update: " + err.message);
+      }
+    }
+
+    // --- Delete-Call (op=delete) ---
+    async function deleteRow(id) {
+      try {
+        setStatus("Lösche id=" + id + "...");
+        const url = API_BASE + "?op=delete&id=" + encodeURIComponent(id);
+        const resp = await fetch(url);
+        if (!resp.ok) {
+          throw new Error("HTTP " + resp.status);
+        }
+        const data = await resp.json();
+        console.log("Delete result:", data);
+        setStatus("Delete ok für id=" + id);
+        await loadComments();
+      } catch (err) {
+        console.error(err);
+        setStatus("Fehler beim Delete: " + err.message);
+      }
+    }
+
+    // --- Insert-Call (op=insert) ---
+    async function insertRow() {
+      const id = document.getElementById("new-id").value.trim();
+      const item_id = document.getElementById("new-item-id").value.trim();
+      const user_id = document.getElementById("new-user-id").value.trim();
+      const comment = document.getElementById("new-comment").value.trim();
+      const status = document.getElementById("new-status").value;
+
+      if (!id || !comment) {
+        alert("id und comment sind Pflicht.");
+        return;
+      }
+
+      try {
+        setStatus("Sende Insert...");
+        const url = API_BASE
+          + "?op=insert"
+          + "&id=" + encodeURIComponent(id)
+          + "&item_id=" + encodeURIComponent(item_id)
+          + "&user_id=" + encodeURIComponent(user_id)
+          + "&comment=" + encodeURIComponent(comment)
+          + "&status=" + encodeURIComponent(status);
+
+        const resp = await fetch(url);
+        if (!resp.ok) {
+          throw new Error("HTTP " + resp.status);
+        }
+        const data = await resp.json();
+        console.log("Insert result:", data);
+        setStatus("Insert ok (id=" + id + ")");
+        // Felder leeren + neu laden
+        document.getElementById("new-id").value = "";
+        document.getElementById("new-item-id").value = "";
+        document.getElementById("new-user-id").value = "";
+        document.getElementById("new-comment").value = "";
+        await loadComments();
+      } catch (err) {
+        console.error(err);
+        setStatus("Fehler beim Insert: " + err.message);
+      }
+    }
+
+    document.getElementById("btn-create").addEventListener("click", insertRow);
+
+    // Beim Laden der Seite Daten holen
+    loadComments();
+  </script>
+</body>
+</html>
